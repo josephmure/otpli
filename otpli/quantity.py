@@ -42,7 +42,10 @@ def _as_1d(y: ArrayLike, w: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
     Parameters
     ----------
     y : array-like
-        Model outputs, must be finite.
+        Model outputs; `NaN` is forbidden (unordered: it silently corrupts
+        order statistics and OpenTURNS `Domain.contains` reports it as
+        inside). `±inf` is allowed (ordered: harmless for quantiles and
+        handled by `Domain.contains`).
     w : array-like
         Nonnegative finite weights with strictly positive sum.
 
@@ -57,11 +60,11 @@ def _as_1d(y: ArrayLike, w: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
         raise ValueError(
             f"y and w must have the same size: got {y.shape} and {w.shape}."
         )
-    if not np.all(np.isfinite(y)):
-        n_bad = int(np.sum(~np.isfinite(y)))
+    if np.any(np.isnan(y)):
+        n_bad = int(np.sum(np.isnan(y)))
         raise ValueError(
-            "Non-finite model outputs: "
-            f"n_nonfinite={n_bad} (y must be finite)."
+            "NaN model outputs are not allowed "
+            f"(unordered, silently corrupting): n_nan={n_bad}."
         )
     if np.any(w < 0.0) or not np.all(np.isfinite(w)):
         n_neg = int(np.sum(w < 0.0))
@@ -113,9 +116,11 @@ class Quantile(QuantityOfInterest):
 
 class SuperQuantile(QuantityOfInterest):
     r"""
-    Coherent weighted :math:`\mathbb{E}[Y \mid Y \geq q_\alpha]` superquantile.
+    Weighted :math:`\mathbb{E}[Y \mid Y \geq q_\alpha]` superquantile.
 
-    The threshold `q` and the mean are computed with the *same* weights.
+    The threshold `q` and the conditional mean are computed with the
+    *same* weights, so nominal (uniform weights) and perturbed share
+    a single functional.
 
     A low tail mass warning is emitted when the effective tail count
     :math:`\mathrm{mass} \times N < 10` or the raw tail count :math:`< 10`:
@@ -165,6 +170,16 @@ class Mean(QuantityOfInterest):
         return float(np.sum(y * w) / np.sum(w))
 
 
+class Variance(QuantityOfInterest):
+    """Weighted variance (generic-QoI example, meeting notes)."""
+
+    def __call__(self, y: np.ndarray, w: np.ndarray) -> float:
+        """Weighted population variance around the weighted mean."""
+        y, w = _as_1d(y, w)
+        m = np.sum(y * w) / np.sum(w)
+        return float(np.sum(w * (y - m) ** 2) / np.sum(w))
+
+
 class DomainProbability(QuantityOfInterest):
     r"""
     Weighted probability of belonging to a 1D OpenTURNS domain.
@@ -207,7 +222,8 @@ class DomainProbability(QuantityOfInterest):
         Parameters
         ----------
         y : array-like, size `(n,)`
-            Model outputs, must be finite.
+            Model outputs; `NaN` is rejected, `±inf` is passed through
+            to `Domain.contains`.
 
         Returns
         -------
@@ -215,10 +231,11 @@ class DomainProbability(QuantityOfInterest):
             :math:`\mathbb{1}_D(y_i)`.
         """
         y1 = np.ravel(np.asarray(y, dtype=float))
-        if not np.all(np.isfinite(y1)):
+        if np.any(np.isnan(y1)):
             raise ValueError(
-                "Non-finite model outputs: "
-                f"n_nonfinite={int(np.sum(~np.isfinite(y1)))}."
+                "NaN model outputs are not allowed: "
+                f"n_nan={int(np.sum(np.isnan(y1)))} "
+                "(OpenTURNS `contains` reports NaN as inside)."
             )
         ind = self.domain.contains(y1.reshape(-1, 1))
         return np.asarray(ind, dtype=bool)
@@ -227,13 +244,3 @@ class DomainProbability(QuantityOfInterest):
         """Weighted fraction of outputs inside the domain."""
         y, w = _as_1d(y, w)
         return float(np.sum(w[self.event_mask(y)]) / np.sum(w))
-
-
-class Variance(QuantityOfInterest):
-    """Weighted variance (generic-QoI example, meeting notes)."""
-
-    def __call__(self, y: np.ndarray, w: np.ndarray) -> float:
-        """Weighted population variance around the weighted mean."""
-        y, w = _as_1d(y, w)
-        m = np.sum(y * w) / np.sum(w)
-        return float(np.sum(w * (y - m) ** 2) / np.sum(w))

@@ -18,7 +18,7 @@ def test_mean_quantile_analytic():
     alpha = 0.95
     dist, X, Y = _toy()
     pli = otpli.PerturbedLawIndices(dist, otpli.Quantile(alpha),
-                                    n_bootstrap=0, seed=0)
+                                    n_bootstrap=0)
     shifts = np.array([-1.0, 0.0, 1.0])
     res = pli.compute_mean(X, Y, shifts)
     assert res.mode == "mean"

@@ -14,9 +14,7 @@ for mode, grid, fn in [
     ("MEAN", np.linspace(-2, 2, 9), "compute_mean"),
     ("VAR", np.array([0.25, 0.5, 1.0, 2.0, 4.0]), "compute_var"),
 ]:
-    pli = otpli.PerturbedLawIndices(
-        dist, otpli.Quantile(0.95), n_bootstrap=200, seed=0
-    )
+    pli = otpli.PerturbedLawIndices(dist, otpli.Quantile(0.95), n_bootstrap=200)
     kw = {"shifts": grid} if mode == "MEAN" else {"ratios": grid}
     res = getattr(pli, fn)(X, Y, **kw)
     print(f"--- {mode} ---")

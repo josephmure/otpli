@@ -17,7 +17,7 @@ def _run(absolute=False, mode="mean", conf=0.95):
     Ys = ot.Sample(Y.reshape(-1, 1).tolist())
     qoi = otpli.DomainProbability(ot.Interval(2.0, float("inf")))
     pli = otpli.PerturbedLawIndices(
-        dist, qoi, n_bootstrap=0, seed=0,
+        dist, qoi, n_bootstrap=0,
         confidence=conf, absolute_variation=absolute,
     )
     if mode == "mean":

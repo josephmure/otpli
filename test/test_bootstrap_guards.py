@@ -21,7 +21,7 @@ def test_bootstrap_ratio_shape():
     X = dist.getSample(500)
     Y = ot.Sample(np.asarray(X)[:, [0]].tolist())
     pli = otpli.PerturbedLawIndices(dist, otpli.Quantile(0.9),
-                                    n_bootstrap=50, seed=1)
+                                    n_bootstrap=50)
     res = pli.compute_mean(X, Y, shifts=np.array([0.0, 0.5]))
     assert res.pli_low.shape == (2, 2)
     assert np.all(res.pli_low <= res.pli_high)

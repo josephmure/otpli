@@ -88,7 +88,6 @@ def test_domain_bootstrap_disabled():
             dist,
             otpli.DomainProbability(_interval_domain(2.0, float("inf"))),
             n_bootstrap=30,
-            seed=0,
         )
         raise AssertionError("expected ValueError")
     except ValueError:
@@ -102,7 +101,6 @@ def test_domain_integration_analytic():
         dist,
         otpli.DomainProbability(_interval_domain(2.0, float("inf"))),
         n_bootstrap=0,
-        seed=0,
     )
     res = pli.compute_mean(X, Ys, shifts=np.array([-1.0, 0.0, 1.0]))
     assert res.pli.shape == (3, 2)

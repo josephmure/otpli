@@ -4,7 +4,7 @@ import numpy as np
 import openturns as ot
 
 import otpli
-from otpli.perturbation import logweights_var
+from otpli.perturbation import _logweights_var
 
 
 def _toy(n=800, seed=0):
@@ -37,14 +37,27 @@ def test_q0_null_raises_and_absolute():
 def test_y_finite_and_shapes():
     dist, X, Y = _toy()
     pli = otpli.PerturbedLawIndices(dist, otpli.Mean(), n_bootstrap=0)
-    # Y 1D accepted
-    r = pli.compute_mean(X, np.asarray(X)[:, 0], [0.0])
-    assert r.pli.shape == (1, 2)
+    # Y 1D rejected: Y must be 2D (N, 1), homogeneous to ot.Sample
+    try:
+        pli.compute_mean(X, np.asarray(X)[:, 0], [0.0])
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
     # Y non-finite raises
     Yn = np.asarray(X)[:, [0]].copy()
     Yn[0, 0] = np.nan
     try:
         pli.compute_mean(X, ot.Sample(Yn.tolist()), [0.0])
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
+    # +inf outputs accepted (ordered, harmless for quantiles): runs, no raise
+    Yi = np.asarray(X)[:, [0]].copy()
+    Yi[0, 0] = float("inf")
+    pli.compute_mean(X, ot.Sample(Yi.tolist()), [0.0, 0.5])
+    # NaN in weights still rejected by the quantity contract
+    try:
+        otpli.Quantile(0.9)(np.array([1.0, 2.0]), np.array([0.5, float("nan")]))
         raise AssertionError("expected ValueError")
     except ValueError:
         pass
@@ -54,8 +67,9 @@ def test_y_finite_and_shapes():
         raise AssertionError("expected ValueError")
     except ValueError:
         pass
-    # empty / NaN grids
-    for bad in ([], [0.0, float("nan")], [0.0, float("inf")]):
+    # empty / NaN grids, and non strictly increasing grids
+    for bad in ([], [0.0, float("nan")], [0.0, float("inf")],
+                [0.5, 0.0], [1.0, 1.0], [0.0, 2.0, 1.0]):
         try:
             pli.compute_mean(X, Y, bad)
             raise AssertionError(f"expected ValueError for {bad}")
@@ -71,7 +85,7 @@ def test_y_finite_and_shapes():
 def test_ess_min_warn_and_logweights_const():
     dist, X, Y = _toy()
     u = np.array([0.5, -1.0, 1.5])
-    assert np.allclose(logweights_var(u, 2.0), 0.25 * u * u)
+    assert np.allclose(_logweights_var(u, 2.0), 0.25 * u * u)
     pli = otpli.PerturbedLawIndices(
         dist, otpli.Quantile(0.9), n_bootstrap=0, ess_threshold=0.99
     )
@@ -95,10 +109,12 @@ def test_superquantile_tail_warn():
 def test_njobs_deterministic():
     dist, X, Y = _toy(n=600)
     g = np.array([-0.5, 0.0, 0.5])
-    kw = {"n_bootstrap": 30, "seed": 0}
+    kw = {"n_bootstrap": 30}
+    ot.RandomGenerator.SetSeed(0)
     r1 = otpli.PerturbedLawIndices(
         dist, otpli.Quantile(0.9), n_jobs=1, **kw
     ).compute_mean(X, Y, g)
+    ot.RandomGenerator.SetSeed(0)
     r2 = otpli.PerturbedLawIndices(
         dist, otpli.Quantile(0.9), n_jobs=2, **kw
     ).compute_mean(X, Y, g)

@@ -6,7 +6,7 @@ otpli.indices: Gaussian PLI engine.
 - `compute_mean(X, Y, shifts)`: mean tilt, signed :math:`\delta` parameter.
 - `compute_var(X, Y, ratios)`: scale tilt, :math:`r > 0` parameter.
 - Joint `(U, Y)` bootstrap by per-replicate ratio,
-  `n_bootstrap=1000` by default, `0` = disabled.
+  `n_bootstrap=0` by default (no bootstrap; set > 0 to enable).
 - `absolute_variation=False` by default: dimensionless relative
   variation (:math:`Q_d/Q_0 - 1`, the norm, comparable across quantities);
   `True` selects the absolute fallback (:math:`Q_d - Q_0`) for null references.
@@ -24,11 +24,11 @@ import openturns as ot
 from numpy.typing import ArrayLike
 
 from .perturbation import (
-    kl_mean,
-    kl_var,
-    logweights_mean,
-    logweights_var,
-    normalized_weights,
+    _kl_mean,
+    _kl_var,
+    _logweights_mean,
+    _logweights_var,
+    _normalized_weights,
 )
 from .quantity import DomainProbability
 from .utils import (
@@ -47,7 +47,7 @@ class PerturbedLawIndicesResult:
     mode: Literal["mean", "var"]
     grid: np.ndarray  # (K,): delta shifts or r ratios
     pli: np.ndarray  # (K, d)
-    pli_low: np.ndarray | None  # (K, d); bootstrap, or analytic CLT for DomainProbability
+    pli_low: np.ndarray | None  # (K, d); bootstrap, or analytic Central Limit Theorem (CLT) intervals for DomainProbability
     pli_high: np.ndarray | None
     quantity: np.ndarray  # (K, d): perturbed Q
     quantity_low: np.ndarray | None
@@ -69,10 +69,10 @@ class PerturbedLawIndices:
         Quantity :math:`Q(y, w)` with `y, w` 1D arrays size `(N,)` and
         float return. Any callable with this signature is accepted.
     n_bootstrap : int
-        Number of replicates (default 1000, 0 = no bootstrap confidence
-        interval). Must be 0 with a `DomainProbability` quantity:
-        bootstrap is disabled for this QoI, whose intervals always come
-        from the closed-form CLT.
+        Number of replicates (default 0: no bootstrap confidence
+        interval; set > 0 to enable). Must be 0 with a `DomainProbability`
+        quantity: bootstrap is disabled for this QoI, whose intervals always
+        come from the closed-form Central Limit Theorem (CLT).
     confidence : float
         Confidence level in `(0, 1)` (default 0.95). Ignored if
         `n_bootstrap=0`, except for the analytic `DomainProbability`
@@ -83,23 +83,22 @@ class PerturbedLawIndices:
         `True`: absolute fallback :math:`Q_d - Q_0`, for null references.
     ess_threshold : float
         Indicative :math:`\mathrm{ESS}/N` warning threshold (default 0.01).
-    seed : int or None
-        Joint bootstrap seed (default 0: reproducible; None: non-deterministic).
     n_jobs : int
         Bootstrap workers via stdlib threads (default -1: all available cores;
-        1: sequential; >1: `ThreadPoolExecutor`, same results,
-        seed-independent order).
+        1: sequential; >1: `ThreadPoolExecutor`, same results whatever
+        `n_jobs`). Replicate seeds are drawn from the global OpenTURNS
+        `RandomGenerator`: call `ot.RandomGenerator.SetSeed()` beforehand
+        for reproducibility.
     """
 
     def __init__(
         self,
         distribution: ot.Distribution,
         quantity: Callable[[np.ndarray, np.ndarray], float],
-        n_bootstrap: int = 1000,
+        n_bootstrap: int = 0,
         confidence: float = 0.95,
         absolute_variation: bool = False,
         ess_threshold: float = 0.01,
-        seed: int | None = 0,
         n_jobs: int = -1,
     ) -> None:
         if not 0.0 < float(confidence) < 1.0:
@@ -116,8 +115,6 @@ class PerturbedLawIndices:
             raise ValueError(
                 f"ess_threshold must be in [0, 1]: got {ess_threshold!r}."
             )
-        if seed is not None and not isinstance(seed, (int, np.integer)):
-            raise ValueError(f"seed must be int or None: got {seed!r}.")
         if isinstance(quantity, DomainProbability) and int(n_bootstrap) != 0:
             raise ValueError(
                 "Bootstrap is disabled for DomainProbability quantities: "
@@ -149,7 +146,6 @@ class PerturbedLawIndices:
         self.confidence = float(confidence)
         self.absolute_variation = bool(absolute_variation)
         self.ess_threshold = thr
-        self.seed = None if seed is None else int(seed)
         self.n_jobs = nj
 
     # -- internals ----------------------------------------------------
@@ -160,8 +156,9 @@ class PerturbedLawIndices:
         ----------
         X : array-like, size `(N, d)`
             Physical inputs; `d` must match the distribution dimension.
-        Y : array-like, size `(N,)` or `(N, 1)`
-            Scalar model outputs, must be finite.
+        Y : array-like, size `(N, 1)`
+            Scalar model outputs, must be finite (2D like `X`,
+            homogeneous to an OpenTURNS `Sample`).
 
         Returns
         -------
@@ -194,12 +191,13 @@ class PerturbedLawIndices:
                 f"got dim(X)={Xn.shape[1]}, "
                 f"dim(distribution)={self.distribution.getDimension()}."
             )
-        if Yn.ndim == 1:
-            Yn = Yn[:, None]
-        if Yn.ndim != 2 or Yn.shape[1] != 1:
+        if Yn.ndim != 2:
             raise ValueError(
-                f"Y must have dimension 1: got shape={Yn.shape} "
-                "(accepted: (N,) or (N, 1))."
+                f"Y must be 2D (N, 1): got shape={Yn.shape}."
+            )
+        if Yn.shape[1] != 1:
+            raise ValueError(
+                f"Y must have dimension 1: got shape={Yn.shape}."
             )
         if Xn.shape[0] != Yn.shape[0]:
             raise ValueError(
@@ -215,10 +213,13 @@ class PerturbedLawIndices:
     def _as_grid(values: ArrayLike, name: str, *, positive: bool = False) -> np.ndarray:
         """Validate a perturbation grid as a finite 1D float array.
 
+        Grids must be strictly increasing, so that result rows follow
+        the perturbation in order and plotting is unambiguous.
+
         Parameters
         ----------
         values : array-like
-            Candidate grid values.
+            Candidate grid values, strictly increasing.
         name : str
             Parameter name used in error messages.
         positive : bool
@@ -247,6 +248,13 @@ class PerturbedLawIndices:
                 f"{name} must be > 0: "
                 f"got min={float(np.min(g))!r} in {g[:8]!r}."
             )
+        if g.size > 1 and not bool(np.all(np.diff(g) > 0.0)):
+            (k,) = np.nonzero(np.diff(g) <= 0.0)
+            raise ValueError(
+                f"{name} must be strictly increasing: "
+                f"got {name}[{int(k[0])}]={float(g[int(k[0])])!r} >= "
+                f"{name}[{int(k[0]) + 1}]={float(g[int(k[0]) + 1])!r}."
+            )
         return g
 
     def _pli_from_quantities(self, qd: float, q0: float) -> float:
@@ -265,7 +273,10 @@ class PerturbedLawIndices:
             :math:`Q_d/Q_0 - 1` in relative mode, :math:`Q_d - Q_0` in absolute mode.
             In relative mode a null :math:`Q_0` naturally raises
             `ZeroDivisionError`; use `absolute_variation=True` for null
-            references.
+            references. Infinite references follow extended-real arithmetic:
+            `+inf/+inf` (relative) and `+inf - +inf` (absolute) are
+            indeterminate and yield `nan`; other infinite cases propagate
+            (`inf/finite` → `±inf`, `finite/inf` → `-1.0` in relative mode).
         """
         if not self.absolute_variation:
             return float(qd) / float(q0) - 1.0
@@ -280,9 +291,10 @@ class PerturbedLawIndices:
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Joint `(U, Y)` bootstrap confidence intervals.
 
-        Replicates are seeded streaming via `SeedSequence.spawn`
-        (no `(B, N)` index array); results are identical whatever
-        `n_jobs` is.
+        One child seed per replicate is drawn from the global OpenTURNS
+        `RandomGenerator` (no `(B, N)` index array); results are identical
+        whatever `n_jobs` is, and reproducible after
+        `ot.RandomGenerator.SetSeed()`.
 
         Parameters
         ----------
@@ -309,13 +321,13 @@ class PerturbedLawIndices:
         boot_t = np.zeros((self.n_bootstrap, K, d))
         alpha_low = (1.0 - self.confidence) / 2.0
         alpha_high = (1.0 + self.confidence) / 2.0
-        if self.seed is None:
-            child_seqs: list[np.random.SeedSequence | None] = [None] * self.n_bootstrap
-        else:
-            child_seqs = list(
-                np.random.SeedSequence(int(self.seed)).spawn(self.n_bootstrap)
-            )
-        w0b = normalized_weights(np.zeros(N))
+        # Child seeds come from the global OpenTURNS generator: reproducibility
+        # is driven by ot.RandomGenerator.SetSeed(), no user seed needed.
+        child_seeds = [
+            int(ot.RandomGenerator.IntegerGenerate(2**31 - 1))
+            for _ in range(self.n_bootstrap)
+        ]
+        w0b = _normalized_weights(np.zeros(N))
 
         def _one(b: int) -> tuple[np.ndarray, np.ndarray]:
             """Compute one joint bootstrap replicate.
@@ -332,10 +344,7 @@ class PerturbedLawIndices:
             t_row : numpy.ndarray, size `(K, d)`
                 PLI values for this replicate.
             """
-            if child_seqs[b] is None:
-                rb = np.random.default_rng()
-            else:
-                rb = np.random.default_rng(child_seqs[b])
+            rb = np.random.default_rng(child_seeds[b])
             idx_b = rb.integers(0, N, size=N)
             yb, Ub = y[idx_b], U[idx_b]
             q0b = self.quantity(yb, w0b)
@@ -343,7 +352,7 @@ class PerturbedLawIndices:
             t_row = np.empty((K, d))
             for j, g in enumerate(grid):
                 for i in range(d):
-                    wb = normalized_weights(logw_fn(Ub[:, i], g))
+                    wb = _normalized_weights(logw_fn(Ub[:, i], g))
                     qdb = self.quantity(yb, wb)
                     qd_row[j, i] = qdb
                     t_row[j, i] = self._pli_from_quantities(qdb, q0b)
@@ -370,7 +379,7 @@ class PerturbedLawIndices:
         grid: np.ndarray,
         logw_fn: Callable[[np.ndarray, float], np.ndarray],
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        r"""CLT-based confidence intervals for `DomainProbability` (no bootstrap).
+        r"""Central Limit Theorem (CLT)-based confidence intervals for `DomainProbability` (no bootstrap).
 
         Closed form from Lemaitre et al. (2015): the perturbed failure
         probability estimator and the nominal one are jointly asymptotically
@@ -427,7 +436,7 @@ class PerturbedLawIndices:
         q_high = np.zeros((K, d))
         for j, g in enumerate(grid):
             for i in range(d):
-                w = normalized_weights(logw_fn(U[:, i], g))
+                w = _normalized_weights(logw_fn(U[:, i], g))
                 r = N * np.asarray(w, dtype=float)
                 rI = r * I
                 Pd = float(np.mean(rI))
@@ -488,7 +497,7 @@ class PerturbedLawIndices:
         d = U.shape[1]
         K = len(grid)
         N = len(y)
-        w0 = normalized_weights(np.zeros(N))
+        w0 = _normalized_weights(np.zeros(N))
         # 1D QoI: single nominal call, repeated for each input (shape (d,))
         q0 = np.full(d, self.quantity(y, w0))
         pli = np.zeros((K, d))
@@ -498,7 +507,7 @@ class PerturbedLawIndices:
         for j, g in enumerate(grid):
             for i in range(d):
                 logw = logw_fn(U[:, i], g)
-                w = normalized_weights(logw)
+                w = _normalized_weights(logw)
                 ess[j, i] = ess_ratio_from_logweights(logw)
                 qd = self.quantity(y, w)
                 quant[j, i] = qd
@@ -550,7 +559,7 @@ class PerturbedLawIndices:
         """
         shifts = self._as_grid(shifts, "shifts")
         U, y = self._prepare(X, Y)
-        return self._run_grid(U, y, shifts, logweights_mean, kl_mean, "mean")
+        return self._run_grid(U, y, shifts, _logweights_mean, _kl_mean, "mean")
 
     def compute_var(
         self, X: ot.Sample, Y: ot.Sample, ratios: ArrayLike
@@ -572,4 +581,4 @@ class PerturbedLawIndices:
         """
         ratios = self._as_grid(ratios, "ratios", positive=True)
         U, y = self._prepare(X, Y)
-        return self._run_grid(U, y, ratios, logweights_var, kl_var, "var")
+        return self._run_grid(U, y, ratios, _logweights_var, _kl_var, "var")

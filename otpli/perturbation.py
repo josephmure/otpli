@@ -3,10 +3,10 @@ Copyright (C) EDF 2026
 
 otpli.perturbation: weights, KL and ESS of Gaussian tilts.
 
-MEAN mode: :math:`U_i \to \mathcal{N}(\delta, 1)`,
+Mean-shift (location) mode: :math:`U_i \to \mathcal{N}(\delta, 1)`,
 :math:`w = \exp(\delta u)`,
 :math:`\mathrm{KL} = \delta^2/2`.
-VAR mode: :math:`U_i \to \mathcal{N}(0, \tau^2)` with
+Scale (variance-ratio) mode: :math:`U_i \to \mathcal{N}(0, \tau^2)` with
 :math:`\tau^2 = r`,
 :math:`\mathrm{KL} = \log(\tau) + 1/(2\tau^2) - 1/2`.
 """
@@ -14,9 +14,14 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 
-def logweights_mean(u_col: ArrayLike, delta: float) -> np.ndarray:
+def _logweights_mean(u_col: np.ndarray, delta: float) -> np.ndarray:
     r"""
-    Log-weights of the mean tilt.
+    Log-weights of the mean shift (location) tilt.
+
+    :math:`w \sim \exp(\delta u)`.
+    The multiplicative constant (:math:`-\delta^2/2`) is omitted (as in
+    scale mode): only differences matter after `log-sum-exp`
+    normalization.
 
     Parameters
     ----------
@@ -28,13 +33,12 @@ def logweights_mean(u_col: ArrayLike, delta: float) -> np.ndarray:
     Returns
     -------
     numpy.ndarray
-        :math:`\log w = \delta u` (constant :math:`-\delta^2/2` omitted:
-        normalized in the estimator).
+        Unnormalized log-weights.
     """
-    return np.asarray(u_col, dtype=float) * float(delta)
+    return u_col * delta
 
 
-def logweights_var(u_col: ArrayLike, ratio: float) -> np.ndarray:
+def _logweights_var(u_col: np.ndarray, ratio: float) -> np.ndarray:
     r"""
     Log-weights of the Gaussian scale tilt.
 
@@ -54,16 +58,12 @@ def logweights_var(u_col: ArrayLike, ratio: float) -> np.ndarray:
     numpy.ndarray
         Unnormalized log-weights.
     """
-    r = float(ratio)
-    if not np.isfinite(r) or r <= 0.0:
-        raise ValueError(f"Variance ratio r must be > 0 strict: got {ratio!r}.")
-    tau2 = r
-    a = 0.5 * (1.0 - 1.0 / tau2)
-    u = np.asarray(u_col, dtype=float)
-    return a * u * u
+    # `ratio` is a numpy float from the validated grid (finite, > 0).
+    a = 0.5 * (1.0 - 1.0 / ratio)
+    return a * u_col * u_col
 
 
-def kl_mean(delta: float) -> float:
+def _kl_mean(delta: float) -> float:
     r"""
     :math:`\mathrm{KL}(P_0 \parallel P_\delta)` divergence of the mean tilt.
 
@@ -80,10 +80,10 @@ def kl_mean(delta: float) -> float:
     float
         :math:`\delta^2/2`.
     """
-    return 0.5 * float(delta) ** 2
+    return float(0.5 * delta**2)
 
 
-def kl_var(ratio: float) -> float:
+def _kl_var(ratio: float) -> float:
     r"""
     :math:`\mathrm{KL}(P_0 \parallel P_\delta)` divergence of the scale tilt.
 
@@ -102,14 +102,13 @@ def kl_var(ratio: float) -> float:
     -------
     float
     """
-    r = float(ratio)
-    if not np.isfinite(r) or r <= 0.0:
+    if not np.isfinite(ratio) or ratio <= 0.0:
         raise ValueError(f"Variance ratio r must be > 0 strict: got {ratio!r}.")
-    tau = float(np.sqrt(r))
-    return float(np.log(tau) + 1.0 / (2.0 * r) - 0.5)
+    tau = np.sqrt(ratio)
+    return float(np.log(tau) + 1.0 / (2.0 * ratio) - 0.5)
 
 
-def normalized_weights(logw: ArrayLike) -> np.ndarray:
+def _normalized_weights(logw: ArrayLike) -> np.ndarray:
     """
     Normalize log-weights with the log-sum-exp trick (stable, vectorizable).
 
