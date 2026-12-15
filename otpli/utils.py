@@ -3,6 +3,7 @@ Copyright (C) EDF 2026
 
 otpli.utils: guards and conversions.
 """
+
 import warnings
 
 import numpy as np
@@ -16,7 +17,7 @@ def check_independent(distribution: ot.Distribution) -> None:
 
     Parameters
     ----------
-    distribution : :py:class:`openturns.Distribution`
+    distribution : :class:`openturns.Distribution`
         Joint input distribution.
 
     Raises
@@ -26,13 +27,11 @@ def check_independent(distribution: ot.Distribution) -> None:
     """
     if not distribution.hasIndependentCopula():
         try:
-            copula_name = (
-                distribution.getCopula().getImplementation().getClassName()
-            )
+            copula_name = distribution.getCopula().getImplementation().getClassName()
         except Exception:  # noqa: BLE001 - diagnostic name only, never masks logic
             copula_name = "unknown"
         raise ValueError(
-            "otpli v1 is restricted to independent inputs: "
+            "otpli is restricted to independent inputs: "
             f"non-independent copula rejected (copula={copula_name!r})."
         )
 
@@ -46,7 +45,7 @@ def check_standard_normal(distribution: ot.Distribution) -> None:
 
     Parameters
     ----------
-    distribution : :py:class:`openturns.Distribution`
+    distribution : :class:`openturns.Distribution`
 
     Raises
     ------
@@ -71,30 +70,26 @@ def check_standard_normal(distribution: ot.Distribution) -> None:
         )
 
 
-def to_sample(
-    array: ArrayLike, descriptions: list[str] | None = None
-) -> ot.Sample:
+def to_sample(array: ArrayLike, description: list[str] | None = None) -> ot.Sample:
     """
     Convert a 2D numpy array to an `ot.Sample`.
 
     Parameters
     ----------
     array : numpy.ndarray
-    descriptions : list of str, optional
+    description : list of str, optional
 
     Returns
     -------
-    :py:class:`openturns.Sample`
+    :class:`openturns.Sample`
     """
     sample = ot.Sample(np.ascontiguousarray(array).tolist())
-    if descriptions is not None:
-        sample.setDescription(list(descriptions))
+    if description is not None:
+        sample.setDescription(list(description))
     return sample
 
 
-def physical_to_standard(
-    distribution: ot.Distribution, X: ArrayLike
-) -> np.ndarray:
+def physical_to_standard(distribution: ot.Distribution, X: ArrayLike) -> np.ndarray:
     """
     Apply the isoprobabilistic transformation :math:`U = T(X)`.
 
@@ -103,7 +98,7 @@ def physical_to_standard(
 
     Parameters
     ----------
-    distribution : :py:class:`openturns.Distribution`
+    distribution : :class:`openturns.Distribution`
     X : array-like, size `(n, d)`
 
     Returns
@@ -147,7 +142,6 @@ def warn_if_low_ess(
     r"""
     Warn when :math:`\mathrm{ESS}/N` falls below the threshold.
 
-    No hard thresholding on the grid: only validity is flagged.
     The check uses the minimum across input dimensions: if any
     dimension is degenerate at a grid point, the point is flagged.
 
@@ -156,37 +150,28 @@ def warn_if_low_ess(
     grid : numpy.ndarray
         Grid (:math:`\delta` or :math:`r`), size `(K,)`.
     ess_ratio : numpy.ndarray
-        :math:`\mathrm{ESS}/N`, size `(K,)` or `(K, d)` per (grid, dim).
+        :math:`\mathrm{ESS}/N`, size `(K, d)` per (grid point, input dim).
     threshold : float
         Indicative threshold (default `0.01`).
     """
     ess = np.asarray(ess_ratio, dtype=float)
     g = np.asarray(grid)
-    if ess.ndim == 2:
-        # (K, d): flag grid points where min_d ESS/N < threshold.
-        bad = np.min(ess, axis=1) < threshold
-        if np.any(bad):
-            vals = g[np.atleast_1d(bad)]
-            # Worst (grid, dim) for the message.
-            j_bad, i_bad = np.unravel_index(
-                int(np.argmin(ess)), ess.shape
-            )
-            warnings.warn(
-                f"ESS/N < {threshold} for {int(np.sum(bad))} grid point(s) "
-                f"(e.g. grid={np.asarray(vals).ravel()[:4]}, "
-                f"worst at grid={g[j_bad]!r} dim={i_bad} "
-                f"ESS/N={ess[j_bad, i_bad]:.4g}): "
-                "PLI curve potentially noisy.",
-                UserWarning,
-                stacklevel=3,
-            )
-        return
-    bad = ess < threshold
+    if ess.ndim != 2 or ess.shape[0] != g.shape[0]:
+        raise ValueError(
+            "ess_ratio must be (K, d) with K = len(grid): "
+            f"got shape={ess.shape} for grid of size {g.shape}."
+        )
+    # (K, d): flag grid points where min_d ESS/N < threshold.
+    bad = np.min(ess, axis=1) < threshold
     if np.any(bad):
-        vals = np.asarray(grid)[np.atleast_1d(bad)]
+        vals = g[np.atleast_1d(bad)]
+        # Worst (grid, dim) for the message.
+        j_bad, i_bad = np.unravel_index(int(np.argmin(ess)), ess.shape)
         warnings.warn(
             f"ESS/N < {threshold} for {int(np.sum(bad))} grid point(s) "
-            f"(e.g. {np.asarray(vals).ravel()[:4]}): "
+            f"(e.g. grid={np.asarray(vals).ravel()[:4]}, "
+            f"worst at grid={g[j_bad]!r} dim={i_bad} "
+            f"ESS/N={ess[j_bad, i_bad]:.4g}): "
             "PLI curve potentially noisy.",
             UserWarning,
             stacklevel=3,

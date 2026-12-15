@@ -120,3 +120,36 @@ def test_njobs_deterministic():
     ).compute_mean(X, Y, g)
     assert np.allclose(r1.pli, r2.pli)
     assert np.allclose(r1.pli_low, r2.pli_low)
+
+
+def test_result_plot():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    dist, X, Y = _toy(n=600)
+    res = otpli.PerturbedLawIndices(
+        dist, otpli.Quantile(0.9), n_bootstrap=0
+    ).compute_mean(X, Y, [-0.5, 0.0, 0.5])
+    _fig, ax_pli, ax_ess = res.plot()
+    try:
+        assert ax_pli.get_xlabel() == "shift δ"
+        assert ax_ess.get_ylabel() == "ESS/N"
+        assert len(ax_pli.lines) == 2  # one PLI curve per input
+        assert res.input_names == ("X0", "X1")
+        assert [t.get_text() for t in ax_pli.get_legend().get_texts()] == [
+            "PLI X0",
+            "PLI X1",
+        ]
+        # invalid input index rejected
+        try:
+            res.plot(inputs=5)
+            raise AssertionError("expected ValueError")
+        except ValueError:
+            pass
+        # single input + existing axis
+        _fig2, ax2, _ = res.plot(inputs=0, ax=ax_pli)
+        assert ax2 is ax_pli
+    finally:
+        import matplotlib.pyplot as plt
+
+        plt.close("all")

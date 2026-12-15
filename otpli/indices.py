@@ -1,17 +1,7 @@
 r"""
 Copyright (C) EDF 2026
 
-otpli.indices: Gaussian PLI engine.
-
-- `compute_mean(X, Y, shifts)`: mean tilt, signed :math:`\delta` parameter.
-- `compute_var(X, Y, ratios)`: scale tilt, :math:`r > 0` parameter.
-- Joint `(U, Y)` bootstrap by per-replicate ratio,
-  `n_bootstrap=0` by default (no bootstrap; set > 0 to enable).
-- `absolute_variation=False` by default: dimensionless relative
-  variation (:math:`Q_d/Q_0 - 1`, the norm, comparable across quantities);
-  `True` selects the absolute fallback (:math:`Q_d - Q_0`) for null references.
-- Single stepwise quantile for nominal and perturbed: :math:`\mathrm{PLI} = 0`
-  exact at the nominal point by construction.
+otpli.indices: PerturbedLawIndices and associated PerturbedLawIndicesResult classes.
 """
 
 from collections.abc import Callable
@@ -47,7 +37,9 @@ class PerturbedLawIndicesResult:
     mode: Literal["mean", "var"]
     grid: np.ndarray  # (K,): delta shifts or r ratios
     pli: np.ndarray  # (K, d)
-    pli_low: np.ndarray | None  # (K, d); bootstrap, or analytic Central Limit Theorem (CLT) intervals for DomainProbability
+    pli_low: (
+        np.ndarray | None
+    )  # (K, d); bootstrap, or analytic Central Limit Theorem (CLT) intervals for DomainProbability
     pli_high: np.ndarray | None
     quantity: np.ndarray  # (K, d): perturbed Q
     quantity_low: np.ndarray | None
@@ -55,6 +47,83 @@ class PerturbedLawIndicesResult:
     quantity_nominal: np.ndarray  # (d,) repeated scalar per input
     ess_ratio: np.ndarray  # (K, d)
     kl: np.ndarray  # (K,): KL(P0 || Pdelta) diagnostic
+    input_names: tuple = ()  # (d,) input descriptions from the distribution
+
+    def plot(
+        self,
+        inputs: int | list[int] | None = None,
+        ax: object = None,
+    ) -> tuple:
+        """Plot PLI curves with confidence bands and ESS/N on a twin axis.
+
+        Native equivalent of the manual base-R plots in the `sensitivity`
+        doc examples (`plot`, `points`, `lines` on the returned
+        matrices): one PLI curve per perturbed input, with its
+        confidence band when available, plus the ESS/N validity
+        diagnostic on a secondary axis.
+
+        Parameters
+        ----------
+        inputs : int or list of int, optional
+            Input indices to plot (default: all `d` inputs).
+        ax : matplotlib axis, optional
+            Existing axis for the PLI curves (a twin ESS/N axis is
+            created automatically). A new figure is created when omitted.
+
+        Returns
+        -------
+        (fig, ax_pli, ax_ess)
+            Figure, PLI axis and ESS/N axis. Call `fig.savefig(...)`
+            to export.
+        """
+        try:
+            import matplotlib.pyplot as plt
+        except ImportError:
+            raise ImportError(
+                "Plotting requires matplotlib: install it "
+                "(e.g. `pip install matplotlib`)."
+            ) from None
+        d = self.pli.shape[1]
+        if inputs is None:
+            sel = list(range(d))
+        else:
+            sel = [inputs] if isinstance(inputs, (int, np.integer)) else list(inputs)
+            if any(i < 0 or i >= d for i in sel):
+                raise ValueError(
+                    f"Input indices must be in [0, {d}): got {sel!r}."
+                )
+        xlabel = "shift δ" if self.mode == "mean" else "ratio r"
+        if ax is None:
+            _fig, ax = plt.subplots()
+        else:
+            _fig = ax.figure
+
+        def _name(i: int) -> str:
+            if i < len(self.input_names) and self.input_names[i]:
+                return str(self.input_names[i])
+            return f"X{i}"
+
+        for i in sel:
+            name = _name(i)
+            (line,) = ax.plot(self.grid, self.pli[:, i], "o-", label=f"PLI {name}")
+            if self.pli_low is not None and self.pli_high is not None:
+                ax.fill_between(
+                    self.grid,
+                    self.pli_low[:, i],
+                    self.pli_high[:, i],
+                    color=line.get_color(),
+                    alpha=0.2,
+                )
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel("PLI")
+        ax.legend(loc="best")
+        ax2 = ax.twinx()
+        for i in sel:
+            ax2.plot(self.grid, self.ess_ratio[:, i], "s--", label=f"ESS/N {_name(i)}")
+        ax2.set_ylabel("ESS/N")
+        _fig.suptitle(f"PLI {self.mode}")
+        _fig.tight_layout()
+        return _fig, ax, ax2
 
 
 class PerturbedLawIndices:
@@ -63,7 +132,7 @@ class PerturbedLawIndices:
 
     Parameters
     ----------
-    distribution : :py:class:`openturns.Distribution`
+    distribution : :class:`openturns.Distribution`
         Joint input distribution (v1: independent, Gaussian standard).
     quantity : callable
         Quantity :math:`Q(y, w)` with `y, w` 1D arrays size `(N,)` and
@@ -112,9 +181,7 @@ class PerturbedLawIndices:
                 f"ess_threshold must be in [0, 1]: got {ess_threshold!r}."
             ) from None
         if not 0.0 <= thr <= 1.0:
-            raise ValueError(
-                f"ess_threshold must be in [0, 1]: got {ess_threshold!r}."
-            )
+            raise ValueError(f"ess_threshold must be in [0, 1]: got {ess_threshold!r}.")
         if isinstance(quantity, DomainProbability) and int(n_bootstrap) != 0:
             raise ValueError(
                 "Bootstrap is disabled for DomainProbability quantities: "
@@ -134,9 +201,7 @@ class PerturbedLawIndices:
 
             nj = os.cpu_count() or 1
         if nj < 1:
-            raise ValueError(
-                f"n_jobs must be an integer >= 1 or -1: got {n_jobs!r}."
-            )
+            raise ValueError(f"n_jobs must be an integer >= 1 or -1: got {n_jobs!r}.")
         # Fail-fast: reject unsupported distributions at construction (P7).
         check_independent(distribution)
         check_standard_normal(distribution)
@@ -180,9 +245,7 @@ class PerturbedLawIndices:
                 f"Y must be convertible to a float array: got {type(Y).__name__}."
             ) from None
         if Xn.ndim != 2:
-            raise ValueError(
-                f"X must be 2D (N, d): got shape={Xn.shape}."
-            )
+            raise ValueError(f"X must be 2D (N, d): got shape={Xn.shape}.")
         if Xn.shape[0] == 0:
             raise ValueError("X must be non-empty: got N=0.")
         if Xn.shape[1] != self.distribution.getDimension():
@@ -192,13 +255,9 @@ class PerturbedLawIndices:
                 f"dim(distribution)={self.distribution.getDimension()}."
             )
         if Yn.ndim != 2:
-            raise ValueError(
-                f"Y must be 2D (N, 1): got shape={Yn.shape}."
-            )
+            raise ValueError(f"Y must be 2D (N, 1): got shape={Yn.shape}.")
         if Yn.shape[1] != 1:
-            raise ValueError(
-                f"Y must have dimension 1: got shape={Yn.shape}."
-            )
+            raise ValueError(f"Y must have dimension 1: got shape={Yn.shape}.")
         if Xn.shape[0] != Yn.shape[0]:
             raise ValueError(
                 "X and Y must have the same size: "
@@ -245,8 +304,7 @@ class PerturbedLawIndices:
             )
         if positive and np.any(g <= 0.0):
             raise ValueError(
-                f"{name} must be > 0: "
-                f"got min={float(np.min(g))!r} in {g[:8]!r}."
+                f"{name} must be > 0: got min={float(np.min(g))!r} in {g[:8]!r}."
             )
         if g.size > 1 and not bool(np.all(np.diff(g) > 0.0)):
             (k,) = np.nonzero(np.diff(g) <= 0.0)
@@ -537,6 +595,7 @@ class PerturbedLawIndices:
             quantity_nominal=q0,
             ess_ratio=ess,
             kl=kl,
+            input_names=tuple(self.distribution.getDescription()),
         )
 
     # -- API ----------------------------------------------------------
@@ -548,8 +607,8 @@ class PerturbedLawIndices:
 
         Parameters
         ----------
-        X : :py:class:`openturns.Sample`, size `(N, d)`
-        Y : :py:class:`openturns.Sample`, size `(N, 1)`
+        X : :class:`openturns.Sample`, size `(N, d)`
+        Y : :class:`openturns.Sample`, size `(N, 1)`
         shifts : array_like, size `(K,)`
             Grid covering :math:`\delta < 0` and :math:`\delta > 0`.
 
@@ -569,8 +628,8 @@ class PerturbedLawIndices:
 
         Parameters
         ----------
-        X : :py:class:`openturns.Sample`, size `(N, d)`
-        Y : :py:class:`openturns.Sample`, size `(N, 1)`
+        X : :class:`openturns.Sample`, size `(N, d)`
+        Y : :class:`openturns.Sample`, size `(N, 1)`
         ratios : array_like, size `(K,)`
             Grid with :math:`r > 0` covering :math:`r < 1` and
             :math:`r > 1`; :math:`r = 1` is nominal.

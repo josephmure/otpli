@@ -1,12 +1,12 @@
 r"""
 Copyright (C) EDF 2026
 
-otpli.quantity: weighted quantity-of-interest contract.
+otpli.quantity: weighted quantity of interest.
 
-The nominal value is computed by :math:`Q(y, 1)`:
-:math:`\mathrm{PLI}(0) = 0` by construction,
-continuous curve, single estimator.
+Several commonly used quantities of interest are implemented here.
+Others can be user-implemented as long as they admit a (sample, weights) pair.
 """
+
 import warnings
 
 import numpy as np
@@ -43,7 +43,7 @@ def _as_1d(y: ArrayLike, w: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
     ----------
     y : array-like
         Model outputs; `NaN` is forbidden (unordered: it silently corrupts
-        order statistics and OpenTURNS `Domain.contains` reports it as
+        order statistics and OpenTURNS <=1.28 `Domain.contains` reports it as
         inside). `±inf` is allowed (ordered: harmless for quantiles and
         handled by `Domain.contains`).
     w : array-like
@@ -207,13 +207,10 @@ class DomainProbability(QuantityOfInterest):
             dim = int(domain.getDimension())
         except (TypeError, ValueError):
             raise ValueError(
-                "domain must have an integer dimension: "
-                f"got {domain!r}."
+                f"domain must have an integer dimension: got {domain!r}."
             ) from None
         if dim != 1:
-            raise ValueError(
-                f"domain must be 1D (output space): got dim={dim}."
-            )
+            raise ValueError(f"domain must be 1D (output space): got dim={dim}.")
         self.domain = domain
 
     def event_mask(self, y: ArrayLike) -> np.ndarray:

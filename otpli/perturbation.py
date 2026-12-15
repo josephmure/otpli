@@ -1,15 +1,9 @@
 r"""
 Copyright (C) EDF 2026
 
-otpli.perturbation: weights, KL and ESS of Gaussian tilts.
-
-Mean-shift (location) mode: :math:`U_i \to \mathcal{N}(\delta, 1)`,
-:math:`w = \exp(\delta u)`,
-:math:`\mathrm{KL} = \delta^2/2`.
-Scale (variance-ratio) mode: :math:`U_i \to \mathcal{N}(0, \tau^2)` with
-:math:`\tau^2 = r`,
-:math:`\mathrm{KL} = \log(\tau) + 1/(2\tau^2) - 1/2`.
+otpli.perturbation: Mean- and scale-shift of the nominal standard Normal distribution.
 """
+
 import numpy as np
 from numpy.typing import ArrayLike
 
@@ -65,12 +59,9 @@ def _logweights_var(u_col: np.ndarray, ratio: float) -> np.ndarray:
 
 def _kl_mean(delta: float) -> float:
     r"""
-    :math:`\mathrm{KL}(P_0 \parallel P_\delta)` divergence of the mean tilt.
-
-    :math:`P_0 = \mathcal{N}(0, 1)`,
-    :math:`P_\delta = \mathcal{N}(\delta, 1)`: symmetric,
-    :math:`\delta^2/2` in both directions.
-
+    Kullback-Leibler divergence of the mean tilt :math:`\mathrm{KL}(P_0 \parallel P_\delta) = \delta^2/2`, where
+    :math:`P_0 = \mathcal{N}(0, 1)` and
+    :math:`P_\delta = \mathcal{N}(\delta, 1)`.
     Parameters
     ----------
     delta : float
@@ -85,13 +76,8 @@ def _kl_mean(delta: float) -> float:
 
 def _kl_var(ratio: float) -> float:
     r"""
-    :math:`\mathrm{KL}(P_0 \parallel P_\delta)` divergence of the scale tilt.
-
-    :math:`P_0 = \mathcal{N}(0, 1)`, :math:`P_\delta = \mathcal{N}(0, r)`:
-    :math:`\log(\sqrt{r}) + 1/(2r) - 1/2`.
-    Asymmetric: the reverse :math:`\mathrm{KL}(P_\delta \parallel P_0)` is
-    :math:`-\log(\sqrt{r}) + r/2 - 1/2`. The reported diagnostic keeps the
-    reference-first convention :math:`\mathrm{KL}(P_0 \parallel P_\delta)`.
+    Kullback-Leibler divergence of the scale tilt :math:`\mathrm{KL}(P_0 \parallel P_\delta) = \log(\sqrt{r}) + 1/(2r) - 1/2`, where
+    :math:`P_0 = \mathcal{N}(0, 1)` and :math:`P_\delta = \mathcal{N}(0, r)`.
 
     Parameters
     ----------
@@ -112,11 +98,10 @@ def _normalized_weights(logw: ArrayLike) -> np.ndarray:
     """
     Normalize log-weights with the log-sum-exp trick (stable, vectorizable).
 
-    The maximum is subtracted before exponentiation, which is the
-    log-sum-exp stabilization done by hand (no `scipy` call).
+    The maximum is subtracted before exponentiation.
     Raises when no mathematically valid normalized distribution exists
     (all weights zero / non-finite); use `ess_ratio_from_logweights` for a soft
-    degeneracy diagnostic (returns `0.0` instead of raising).
+    degeneracy diagnostic, as it returns `0.0` instead of raising.
 
     Parameters
     ----------
