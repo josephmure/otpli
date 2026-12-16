@@ -22,9 +22,9 @@ def test_mean_quantile_analytic():
     shifts = np.array([-1.0, 0.0, 1.0])
     res = pli.compute_mean(X, Y, shifts)
     assert res.mode == "mean"
-    assert res.pli.shape == (3, 2)
-    assert res.ess_ratio.shape == (3, 2)
-    assert np.allclose(res.kl, shifts**2 / 2.0)
+    assert (res.pli.getSize(), res.pli.getDimension()) == (3, 2)
+    assert (res.ess_ratio.getSize(), res.ess_ratio.getDimension()) == (3, 2)
+    assert np.allclose(np.asarray(res.kl).ravel(), shifts**2 / 2.0)
     # PLI(0) = 0 exactly by construction (Q5-A, single estimator)
     assert abs(res.pli[1, 0]) == 0.0
     # Only variable 0 acts on Y = X0
@@ -40,5 +40,6 @@ def test_var_ratio_nominal():
     res = pli.compute_var(X, Y, ratios=np.array([0.5, 1.0, 2.0]))
     assert res.mode == "var"
     assert res.pli[1, 0] == 0.0  # r = 1 nominal
-    assert np.allclose(res.kl[1], 0.0)
-    assert res.kl[0] > 0.0 and res.kl[2] > 0.0
+    kl_1d = np.asarray(res.kl).ravel()
+    assert np.allclose(kl_1d[1], 0.0)
+    assert kl_1d[0] > 0.0 and kl_1d[2] > 0.0

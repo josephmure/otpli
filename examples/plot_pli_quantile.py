@@ -1,4 +1,5 @@
 """Toy Gaussian PLI curves (Y = X0 + X1), with native plot."""
+
 import numpy as np
 import openturns as ot
 
@@ -6,6 +7,7 @@ import otpli
 
 ot.RandomGenerator.SetSeed(0)
 dist = ot.JointDistribution([ot.Normal(0.0, 1.0)] * 2)
+dist.setDescription(["Input1", "Input2"])
 X = dist.getSample(3000)
 Y = ot.Sample((np.asarray(X).sum(axis=1)).reshape(-1, 1).tolist())
 

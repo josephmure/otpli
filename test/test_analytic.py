@@ -25,19 +25,31 @@ def _run(absolute=False, mode="mean", conf=0.95):
     return pli.compute_var(X, Ys, ratios=np.array([0.5, 1.0, 2.0]))
 
 
+def _a(sample):
+    """Result Sample field as a plain ndarray for numpy assertions."""
+    return np.asarray(sample)
+
+
 def test_analytic_shapes_and_ordering():
     for absolute in (False, True):
         for mode in ("mean", "var"):
             res = _run(absolute=absolute, mode=mode)
-            assert res.pli_low.shape == res.pli.shape
-            assert res.pli_high.shape == res.pli.shape
-            assert res.quantity_low.shape == res.quantity.shape
-            assert res.quantity_high.shape == res.quantity.shape
-            assert np.all(res.pli_low <= res.pli + 1e-12)
-            assert np.all(res.pli + 1e-12 >= res.pli_low)
-            assert np.all(res.pli_high + 1e-12 >= res.pli)
-            assert np.all(res.quantity_low <= res.quantity + 1e-12)
-            assert np.all(res.quantity_high + 1e-12 >= res.quantity)
+            assert (_a(res.pli_low).shape
+                    == _a(res.pli).shape)
+            assert (_a(res.pli_high).shape
+                    == _a(res.pli).shape)
+            assert (_a(res.quantity_low).shape
+                    == _a(res.quantity).shape)
+            assert (_a(res.quantity_high).shape
+                    == _a(res.quantity).shape)
+            pli, low, high = _a(res.pli), _a(res.pli_low), _a(res.pli_high)
+            q, qlow, qhigh = (_a(res.quantity), _a(res.quantity_low),
+                              _a(res.quantity_high))
+            assert np.all(low <= pli + 1e-12)
+            assert np.all(pli + 1e-12 >= low)
+            assert np.all(high + 1e-12 >= pli)
+            assert np.all(qlow <= q + 1e-12)
+            assert np.all(qhigh + 1e-12 >= q)
 
 
 def test_analytic_nominal_point():
@@ -45,15 +57,15 @@ def test_analytic_nominal_point():
     # quantity interval is the plain binomial one.
     res = _run()
     j0 = 1  # shifts == 0.0
-    assert np.allclose(res.pli_low[j0], -res.pli_high[j0])
+    assert np.allclose(_a(res.pli_low)[j0], -_a(res.pli_high)[j0])
     from statistics import NormalDist
 
     z = NormalDist().inv_cdf(0.975)
     p = float(np.mean(np.asarray(_toy()[2]) > 2.0))
     n = 4000
     half = z * np.sqrt(p * (1 - p) / n)
-    assert np.allclose(res.quantity_low[j0], p - half, rtol=1e-9)
-    assert np.allclose(res.quantity_high[j0], p + half, rtol=1e-9)
+    assert np.allclose(_a(res.quantity_low)[j0], p - half, rtol=1e-9)
+    assert np.allclose(_a(res.quantity_high)[j0], p + half, rtol=1e-9)
 
 
 def test_analytic_confidence_scaling():
@@ -62,8 +74,8 @@ def test_analytic_confidence_scaling():
     from statistics import NormalDist
 
     ratio = NormalDist().inv_cdf(0.995) / NormalDist().inv_cdf(0.95)
-    half90 = r90.pli_high - r90.pli_low
-    half99 = r99.pli_high - r99.pli_low
+    half90 = _a(r90.pli_high) - _a(r90.pli_low)
+    half99 = _a(r99.pli_high) - _a(r99.pli_low)
     nz = half90 > 1e-15
     assert np.allclose(half99[nz] / half90[nz], ratio, rtol=1e-9)
 
@@ -74,13 +86,13 @@ def test_analytic_nominal_point_collapses():
     # interval is the plain binomial one.
     res = _run()
     j0 = 1  # shifts == 0.0
-    assert np.allclose(res.pli[j0], 0.0)
-    assert np.all(res.pli_high[j0] - res.pli_low[j0] < 1e-9)
+    assert np.allclose(_a(res.pli)[j0], 0.0)
+    assert np.all(_a(res.pli_high)[j0] - _a(res.pli_low)[j0] < 1e-9)
     from statistics import NormalDist
 
     z = NormalDist().inv_cdf(0.975)
     p = float(np.mean(np.asarray(_toy()[2]) > 2.0))
     n = 4000
     half = z * np.sqrt(p * (1 - p) / n)
-    assert np.allclose(res.quantity_low[j0], p - half, rtol=1e-6)
-    assert np.allclose(res.quantity_high[j0], p + half, rtol=1e-6)
+    assert np.allclose(_a(res.quantity_low)[j0], p - half, rtol=1e-6)
+    assert np.allclose(_a(res.quantity_high)[j0], p + half, rtol=1e-6)

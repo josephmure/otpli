@@ -31,7 +31,7 @@ def test_q0_null_raises_and_absolute():
     r2 = otpli.PerturbedLawIndices(
         dist, otpli.Mean(), n_bootstrap=0, absolute_variation=True
     ).compute_mean(X0, Y0, [0.0, 0.5])
-    assert np.all(np.isfinite(r2.pli))
+    assert np.all(np.isfinite(np.asarray(r2.pli)))
 
 
 def test_y_finite_and_shapes():
@@ -135,7 +135,8 @@ def test_result_plot():
         assert ax_pli.get_xlabel() == "shift δ"
         assert ax_ess.get_ylabel() == "ESS/N"
         assert len(ax_pli.lines) == 2  # one PLI curve per input
-        assert res.input_names == ("X0", "X1")
+        assert list(res.pli.getDescription()) == ["X0", "X1"]
+        assert list(res.quantity_nominal.getDescription()) == ["X0", "X1"]
         assert [t.get_text() for t in ax_pli.get_legend().get_texts()] == [
             "PLI X0",
             "PLI X1",
@@ -149,6 +150,14 @@ def test_result_plot():
         # single input + existing axis
         _fig2, ax2, _ = res.plot(inputs=0, ax=ax_pli)
         assert ax2 is ax_pli
+        # selection by variable name, unknown name rejected
+        res.plot(inputs="X1")
+        res.plot(inputs=["X0", "X1"])
+        try:
+            res.plot(inputs="nope")
+            raise AssertionError("expected ValueError")
+        except ValueError:
+            pass
     finally:
         import matplotlib.pyplot as plt
 

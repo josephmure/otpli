@@ -103,7 +103,7 @@ def test_domain_integration_analytic():
         n_bootstrap=0,
     )
     res = pli.compute_mean(X, Ys, shifts=np.array([-1.0, 0.0, 1.0]))
-    assert res.pli.shape == (3, 2)
+    assert (res.pli.getSize(), res.pli.getDimension()) == (3, 2)
     # Analytic CLT intervals (not bootstrap) are filled.
     assert res.pli_low is not None and res.pli_high is not None
     assert res.quantity_low is not None and res.quantity_high is not None

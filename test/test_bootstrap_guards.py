@@ -23,8 +23,8 @@ def test_bootstrap_ratio_shape():
     pli = otpli.PerturbedLawIndices(dist, otpli.Quantile(0.9),
                                     n_bootstrap=50)
     res = pli.compute_mean(X, Y, shifts=np.array([0.0, 0.5]))
-    assert res.pli_low.shape == (2, 2)
-    assert np.all(res.pli_low <= res.pli_high)
+    assert (res.pli_low.getSize(), res.pli_low.getDimension()) == (2, 2)
+    assert np.all(np.asarray(res.pli_low) <= np.asarray(res.pli_high))
 
 
 def _assert_raises(fn):
