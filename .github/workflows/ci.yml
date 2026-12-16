@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.8.8
+        with:
+          pixi-version: latest
+      - name: Lint (ruff)
+        run: pixi run lint
+      - name: Tests (pytest)
+        run: pixi run test
+      - name: Build + twine check
+        run: |
+          pixi run python -m build
+          pixi run twine check dist/*
