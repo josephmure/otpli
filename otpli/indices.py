@@ -40,7 +40,7 @@ def _point_with_description(values: ArrayLike, descriptions: list[str]):
             "Values and descriptions must have the same size: "
             f"got {len(vals)} values and {len(names)} names."
         )
-    return ot.PointWithDescription(list(zip(names, vals)))
+    return ot.PointWithDescription(list(zip(names, vals, strict=True)))
 
 
 @dataclass
@@ -522,8 +522,8 @@ class PerturbedLawIndices:
         K = len(grid)
         z = ot.DistFunc.qNormal((1.0 + self.confidence) / 2.0)
         mask = self.quantity.event_mask(y)
-        I = mask.astype(float)
-        P0 = float(np.mean(I))
+        indic = mask.astype(float)
+        P0 = float(np.mean(indic))
         pli_low = np.zeros((K, d))
         pli_high = np.zeros((K, d))
         q_low = np.zeros((K, d))
@@ -532,9 +532,9 @@ class PerturbedLawIndices:
             for i in range(d):
                 w = _normalized_weights(logw_fn(U[:, i], g))
                 r = N * np.asarray(w, dtype=float)
-                rI = r * I
-                Pd = float(np.mean(rI))
-                s2 = max(float(np.mean(rI * rI) - Pd * Pd), 0.0)
+                r_indic = r * indic
+                Pd = float(np.mean(r_indic))
+                s2 = max(float(np.mean(r_indic * r_indic) - Pd * Pd), 0.0)
                 half_q = z * float(np.sqrt(s2 / N))
                 qd = float(np.sum(w[mask]))
                 q_low[j, i] = qd - half_q

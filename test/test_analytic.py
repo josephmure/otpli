@@ -17,8 +17,11 @@ def _run(absolute=False, mode="mean", conf=0.95):
     Ys = ot.Sample(Y.reshape(-1, 1).tolist())
     qoi = otpli.DomainProbability(ot.Interval(2.0, float("inf")))
     pli = otpli.PerturbedLawIndices(
-        dist, qoi, n_bootstrap=0,
-        confidence=conf, absolute_variation=absolute,
+        dist,
+        qoi,
+        n_bootstrap=0,
+        confidence=conf,
+        absolute_variation=absolute,
     )
     if mode == "mean":
         return pli.compute_mean(X, Ys, shifts=np.array([-1.0, 0.0, 1.0]))
@@ -34,17 +37,16 @@ def test_analytic_shapes_and_ordering():
     for absolute in (False, True):
         for mode in ("mean", "var"):
             res = _run(absolute=absolute, mode=mode)
-            assert (_a(res.pli_low).shape
-                    == _a(res.pli).shape)
-            assert (_a(res.pli_high).shape
-                    == _a(res.pli).shape)
-            assert (_a(res.quantity_low).shape
-                    == _a(res.quantity).shape)
-            assert (_a(res.quantity_high).shape
-                    == _a(res.quantity).shape)
+            assert _a(res.pli_low).shape == _a(res.pli).shape
+            assert _a(res.pli_high).shape == _a(res.pli).shape
+            assert _a(res.quantity_low).shape == _a(res.quantity).shape
+            assert _a(res.quantity_high).shape == _a(res.quantity).shape
             pli, low, high = _a(res.pli), _a(res.pli_low), _a(res.pli_high)
-            q, qlow, qhigh = (_a(res.quantity), _a(res.quantity_low),
-                              _a(res.quantity_high))
+            q, qlow, qhigh = (
+                _a(res.quantity),
+                _a(res.quantity_low),
+                _a(res.quantity_high),
+            )
             assert np.all(low <= pli + 1e-12)
             assert np.all(pli + 1e-12 >= low)
             assert np.all(high + 1e-12 >= pli)

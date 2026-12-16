@@ -13,6 +13,8 @@ ipykernel = "*"
 pip = "*"
 pytest = "*"
 ruff = "*"
+python-build = ">=1.6.1,<2"
+twine = ">=7.0.0,<8"
 
 [pypi-dependencies]
 otpli = { path = ".", editable = true }

@@ -9,8 +9,7 @@ def test_bootstrap_disabled():
     dist = ot.JointDistribution([ot.Normal(0.0, 1.0)] * 2)
     X = dist.getSample(500)
     Y = ot.Sample((np.asarray(X)[:, 0] ** 2).reshape(-1, 1).tolist())
-    pli = otpli.PerturbedLawIndices(dist, otpli.Quantile(0.9),
-                                    n_bootstrap=0)
+    pli = otpli.PerturbedLawIndices(dist, otpli.Quantile(0.9), n_bootstrap=0)
     res = pli.compute_mean(X, Y, shifts=np.array([0.0, 0.5]))
     assert res.pli_low is None and res.quantity_low is None
 
@@ -20,8 +19,7 @@ def test_bootstrap_ratio_shape():
     dist = ot.JointDistribution([ot.Normal(0.0, 1.0)] * 2)
     X = dist.getSample(500)
     Y = ot.Sample(np.asarray(X)[:, [0]].tolist())
-    pli = otpli.PerturbedLawIndices(dist, otpli.Quantile(0.9),
-                                    n_bootstrap=50)
+    pli = otpli.PerturbedLawIndices(dist, otpli.Quantile(0.9), n_bootstrap=50)
     res = pli.compute_mean(X, Y, shifts=np.array([0.0, 0.5]))
     assert (res.pli_low.getSize(), res.pli_low.getDimension()) == (2, 2)
     assert np.all(np.asarray(res.pli_low) <= np.asarray(res.pli_high))
@@ -64,6 +62,7 @@ def test_docstring():
     import otpli.perturbation
     import otpli.quantity
     import otpli.utils
+
     for mod in (otpli.indices, otpli.perturbation, otpli.quantity, otpli.utils):
         n_fail, _ = doctest.testmod(mod, verbose=False)
         assert n_fail == 0

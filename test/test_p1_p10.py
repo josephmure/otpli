@@ -68,8 +68,14 @@ def test_y_finite_and_shapes():
     except ValueError:
         pass
     # empty / NaN grids, and non strictly increasing grids
-    for bad in ([], [0.0, float("nan")], [0.0, float("inf")],
-                [0.5, 0.0], [1.0, 1.0], [0.0, 2.0, 1.0]):
+    for bad in (
+        [],
+        [0.0, float("nan")],
+        [0.0, float("inf")],
+        [0.5, 0.0],
+        [1.0, 1.0],
+        [0.0, 2.0, 1.0],
+    ):
         try:
             pli.compute_mean(X, Y, bad)
             raise AssertionError(f"expected ValueError for {bad}")
